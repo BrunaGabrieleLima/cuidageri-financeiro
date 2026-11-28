@@ -13,6 +13,7 @@
     "vite": "^6.0.0",
     "pdfjs-dist": "^4.10.38",
     "jspdf": "^3.0.3",
-    "jspdf-autotable": "^5.0.2"
+    "jspdf-autotable": "^5.0.2",
+    "tesseract.js": "^6.0.1"
   }
 }

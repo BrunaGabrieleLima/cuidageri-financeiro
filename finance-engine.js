@@ -5,15 +5,29 @@ export function classify(s){let hits=rules.filter(r=>r[2].test(normalize(s)));re
 const amountPattern='(?:R\\$\\s*)?(?:\\d{1,3}(?:\\.\\d{3})+|\\d+),\\d{2}';
 const cents=s=>Math.round(Number(String(s).replace(/R\$|\s|\./g,'').replace(',','.'))*100);
 const iso=s=>{let m=s?.match(/(\d{2})\/(\d{2})\/(\d{4})/);return m?`${m[3]}-${m[2]}-${m[1]}`:''};
-export function parseReceipt(raw){let t=normalize(raw).replace(/\u00a0/g,' ').replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b-\x1f]/g,'').split('\n').map(x=>x.trim().replace(/[ \t]+/g,' ')).filter(Boolean).join('\n'), a,d,beneficiary,method,tx;
- if(/AGENDAMENTO|PAGAMENTO AGENDADO|PIX AGENDADO|NAO EFETUADO|DEVOLUCAO PIX|PIX RECEBIDO/.test(t))return {state:'review',reason:'Agendamento, devolução ou situação não conclusiva'};
- let modern=t.match(new RegExp('COMPROVANTE BB\\s+('+amountPattern+')\\s+(\\d{2}/\\d{2}/\\d{4})[^\\n]*\\s+(PIX ENVIADO|PIX - QR CODE|PAGAMENTO DE BOLETO)'));
- if(!modern){let old=t.match(new RegExp('COMPROVANTE BB\\s+(PIX ENVIADO|PIX - QR CODE|PAGAMENTO DE BOLETO)\\s+('+amountPattern+')\\s+(\\d{2}/\\d{2}/\\d{4})'));if(old)modern=[old[0],old[2],old[3],old[1]];}
- if(modern){a=cents(modern[1]);d=iso(modern[2]);method=modern[3].startsWith('PIX')?'PIX':'Boleto';beneficiary=(t.match(/BENEFICIARIO FINAL(?:[ \t]*:[ \t]*|[ \t]*\n)([^\n]+)/)||t.match(/(?:RECEBEDOR|BENEFICIARIO)(?:[ \t]*:[ \t]*|[ \t]*\n)([^\n]+)/))?.[1];}
- else if(/SISBB/.test(t)&&/COMPROVANTE DE PAGAMENTO/.test(t)&&/CODIGO DE BARRAS/.test(t)){a=cents(t.match(new RegExp('VALOR TOTAL\\s+('+amountPattern+')'))?.[1]||'');d=iso(t.match(/DATA DO PAGAMENTO\s+(\d{2}\/\d{2}\/\d{4})/)?.[1]);beneficiary=t.match(/CONVENIO\s+([^\n]+)/)?.[1];method='Boleto';}
- else return {state:'review',reason:'Formato não reconhecido como pagamento efetivado'};
- tx=t.match(/\bID:\s*(E[A-Z0-9]{20,})/)?.[1]||t.match(/AUTENTICACAO SISBB:\s*([A-F0-9.]{12,})/)?.[1];
- if(!a||!d||!beneficiary||!tx)return {state:'review',reason:'Valor, data, beneficiário ou autenticação ausente'};
+export function parseReceipt(raw){
+ const t=normalize(raw).replace(/[\x00-\x08\x0b-\x1f]/g,'').replace(/\u00a0/g,' ').split('\n').map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean).join('\n');
+ const flat=t.replace(/\s+/g,' '), review=(reason,state='review')=>({state,reason});
+ if(/AGENDAMENTO|PAGAMENTO AGENDADO|PIX AGENDADO|QUITACAO DEPENDERA/.test(flat))return review('Agendado — aguardando quitação','scheduled');
+ if(/PIX REJEITADO|NAO EFETUADO|PAGAMENTO REJEITADO|CODIGO DE BARRAS (?:INVALIDO|INCORRETO)|LIMITE DIARIO|ERRO NOS PARAMETROS/.test(flat))return review('Tentativa rejeitada ou com erro','rejected');
+ if(/DEVOLUCAO PIX|PIX RECEBIDO/.test(flat))return review('Devolução ou recebimento — revisar','adjustment');
+ let a,d,beneficiary,method,tx;
+ const field=(label)=>t.match(new RegExp('(?:^|\\n)'+label+'\\s*:?\\s*([^\\n]+)'))?.[1]?.trim();
+ const val=label=>flat.match(new RegExp(label+'\\s*:?\\s*('+amountPattern+')'))?.[1];
+ const date=label=>iso(flat.match(new RegExp(label+'\\s*:?\\s*(\\d{2}/\\d{2}/\\d{4})'))?.[1]);
+ let modern=flat.match(new RegExp('COMPROVANTE BB\\s+('+amountPattern+')\\s+(\\d{2}/\\d{2}/\\d{4})'));
+ if(!modern){let m=flat.match(new RegExp('COMPROVANTE BB\\s+(?:PIX ENVIADO|PIX - QR CODE|PAGAMENTO DE BOLETO)\\s+('+amountPattern+')\\s+(\\d{2}/\\d{2}/\\d{4})'));if(m)modern=m;}
+ if(modern&&/PAGAMENTO DE BOLETO|PIX ENVIADO|PIX - QR CODE/.test(flat)){
+ method=/PAGAMENTO DE BOLETO/.test(flat)?'Boleto':'PIX';a=cents((method==='Boleto'&&val('VALOR COBRADO'))||modern[1]);d=iso(modern[2]);beneficiary=field('BENEFICIARIO FINAL')||field('RECEBEDOR')||field('BENEFICIARIO');
+ }else if(/COMPROVANTE DE PAGAMENTO DE TITULOS|COMPROVANTE DE PAGAMENTO.*CODIGO DE BARRAS/.test(flat)&&/BANCO DO BRASIL|SISBB/.test(flat)){
+ method='Boleto';a=cents(val('VALOR COBRADO')||val('VALOR TOTAL')||'');d=date('DATA DO PAGAMENTO');beneficiary=field('BENEFICIARIO FINAL')||field('BENEFICIARIO')||field('CONVENIO');
+ }else if(/TRANSFERENCIA ENTRE CONTAS CORRENTES/.test(flat)){
+ method='Transferência';a=cents(val('VALOR')||'');d=date('DATA');beneficiary=t.split('FAVORECIDO')[1]?.match(/CLIENTE:\s*([^\n]+)/)?.[1];
+ }else if(/CAIXA/.test(flat)&&/PIX/.test(flat)&&/EFETIVADO|REALIZADO COM SUCESSO/.test(flat)){
+ method='PIX';a=cents(val('VALOR(?: DO PIX| DA TRANSACAO)?')||'');d=iso(flat.match(/\d{2}\/\d{2}\/\d{4}/)?.[0]);beneficiary=t.match(/(?:DESTINATARIO|RECEBEDOR|FAVORECIDO)\s*:?\s*(?:NOME\s*:?\s*)?([^\n]+)/)?.[1];
+ }else return review(t.length<30?'Sem texto legível — requer OCR':'Formato de pagamento não reconhecido');
+ tx=flat.match(/\bID(?: DA TRANSACAO)?\s*:\s*(E[A-Z0-9]{20,})/)?.[1]||flat.match(/(?:AUTENTICACAO SISBB|NR\.?\s*AUTENTICACAO)\s*:?\s*([A-F0-9.]{12,})/)?.[1];
+ const missing=[!a&&'valor',!d&&'data',!beneficiary&&'beneficiário',!tx&&'autenticação/ID'].filter(Boolean);if(missing.length)return {...review('Campo não reconhecido: '+missing.join(', ')),amount:a?a/100:null,date:d,beneficiary,method};
  let c=classify(beneficiary);return {state:'recognized',amount:a/100,date:d,method,beneficiary:beneficiary.trim(),transaction:tx,description:c.description||beneficiary.trim(),category:c.category};
 }
 export function requests(messages){let sorted=[...messages].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id)),out=[];for(let m of sorted){if(!/BRUNA/.test(normalize(m.author))||m.hidden||m.attachment)continue;let t=normalize(m.body);if(/PROPONHO|DEVOLVEU|NAO FOI PAG|RETIREI|LIMITE DIARIO|CODIGO DA ERRO|COMPROVANTE|FALTA EU MANDAR/.test(t))continue;let vals=[...t.matchAll(new RegExp(amountPattern,'g'))];let c=classify(t);if(vals.length===1&&c.description&&t.length<200){out.push({...c,id:m.id,date:m.date.slice(0,10),amount:cents(vals[0][0])/100});}else if(vals.length===1&&!c.description&&t.length<35){let near=sorted.filter(n=>n.author===m.author&&!n.hidden&&!n.attachment&&Math.abs(new Date(n.date)-new Date(m.date))<=120000&&n.id!==m.id&&n.body.length<90).map(n=>classify(n.body)).filter(x=>x.description);let distinct=[...new Map(near.map(x=>[x.description,x])).values()];if(distinct.length===1)out.push({...distinct[0],id:m.id,date:m.date.slice(0,10),amount:cents(vals[0][0])/100});}else if(c.description&&vals.length>1){let totals=[...t.matchAll(new RegExp('TOTAL A PAGAR[\\s*:\\n]*('+amountPattern+')','g'))];if(totals.length===1)out.push({...c,id:m.id,date:m.date.slice(0,10),amount:cents(totals[0][1])/100,complex:true});}}
