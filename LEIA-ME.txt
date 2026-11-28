@@ -1,7 +1,22 @@
-V0.7 - Administracao e acessos
-1. Execute migration-v07.sql no SQL Editor do Supabase existente (backup antes). Nao execute schema.sql antigo novamente.
-2. Envie SOMENTE app.js, index.html e style.css ao GitHub, na raiz. Aguarde o deploy automatico.
-3. Teste com sua conta admin. Verifique que o menu Gestao de acessos abre e lista sua conta.
-4. Antes de importar dados reais, teste com uma conta sem autorizacao e com uma conta de teste autorizada somente para despesas; confirme que acesso direto as tabelas e ao Storage indevidos e bloqueado. Nao conceda permissoes de teste a cuidadoras reais sem autorizacao.
-5. A versao permite autorizar contas existentes verificadas, ajustar leitura, suspender e consultar auditoria das alteracoes. Nao envia convites, nao cria contas, nao permite alterar administradores pela interface, nao implementa envio restrito de comprovantes pelo pagador nem auditoria geral de despesas. Acesso a documentos ou WhatsApp significa acesso integral ao respectivo acervo. Dashboard e importacoes exclusivos da administracao.
-Validacao local: sintaxe JS. Migracao e deploy nao executados aqui; testes reais pendentes.
+CUIDAGERI FINANCEIRO V0.8 — atualização incremental da V0.7
+
+1. Faça backup do Supabase. Execute migration-v08.sql no SQL Editor do mesmo projeto.
+   Cria apenas fin_receipt_analysis; mantém tabelas e políticas existentes.
+2. No GitHub, envie app.js, finance-engine.js e package.json à raiz do repositório.
+   Não substitua index.html, style.css, config.js ou vercel.json. Não envie este SQL ao site.
+3. Aguarde o deploy da Vercel. Entre com Google e abra Pagamentos realizados.
+4. Clique Processar PDFs já importados. Deixe a página aberta. O processamento é local no navegador;
+   os resultados são gravados no Supabase privado, e arquivos já analisados não são reprocessados.
+5. Confira pendências e finalidades na seção Conferência de pagamentos. Exporte por período e forma.
+   A importação de novos ZIPs inicia processamento automaticamente. Não é necessária planilha.
+
+LIMITES: reconhece formatos BB de PIX/QR e boleto e SISBB com código de barras. Agendamentos,
+formatos desconhecidos e imagens/áudios não entram no total. Não há OCR nem IA nesta versão.
+O dicionário é código editável, não possui interface própria. Solicitações extraídas são sugestões,
+incluindo possíveis reenvios; não são somadas ao total. Vínculos são sugestões calculadas em tela.
+Transferências intermediárias podem exigir exclusão manual justificada; os relatórios mostram
+pagamentos reconhecidos, não uma prestação de contas integralmente conciliada. A identificação
+por código de transação elimina cópias reconhecidas do mesmo formato, mas não resolve todos os
+casos possíveis de duplicidade. O teste do parser foi realizado com texto extraído dos PDFs
+originais, não com o PDF.js no site publicado. Build e integração com Supabase precisam ser testados.
+Nenhum documento particular ou credencial foi incluído nesta atualização.
