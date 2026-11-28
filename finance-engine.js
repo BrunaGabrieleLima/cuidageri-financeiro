@@ -5,11 +5,11 @@ export function classify(s){let hits=rules.filter(r=>r[2].test(normalize(s)));re
 const amountPattern='(?:R\\$\\s*)?(?:\\d{1,3}(?:\\.\\d{3})+|\\d+),\\d{2}';
 const cents=s=>Math.round(Number(String(s).replace(/R\$|\s|\./g,'').replace(',','.'))*100);
 const iso=s=>{let m=s?.match(/(\d{2})\/(\d{2})\/(\d{4})/);return m?`${m[3]}-${m[2]}-${m[1]}`:''};
-export function parseReceipt(raw){let t=normalize(raw).replace(/\u00a0/g,' ').replace(/[\x00-\x09\x0b-\x1f]/g,''), a,d,beneficiary,method,tx;
+export function parseReceipt(raw){let t=normalize(raw).replace(/\u00a0/g,' ').replace(/\r\n?/g,'\n').replace(/[\x00-\x08\x0b-\x1f]/g,'').split('\n').map(x=>x.trim().replace(/[ \t]+/g,' ')).filter(Boolean).join('\n'), a,d,beneficiary,method,tx;
  if(/AGENDAMENTO|PAGAMENTO AGENDADO|PIX AGENDADO|NAO EFETUADO|DEVOLUCAO PIX|PIX RECEBIDO/.test(t))return {state:'review',reason:'Agendamento, devolução ou situação não conclusiva'};
  let modern=t.match(new RegExp('COMPROVANTE BB\\s+('+amountPattern+')\\s+(\\d{2}/\\d{2}/\\d{4})[^\\n]*\\s+(PIX ENVIADO|PIX - QR CODE|PAGAMENTO DE BOLETO)'));
  if(!modern){let old=t.match(new RegExp('COMPROVANTE BB\\s+(PIX ENVIADO|PIX - QR CODE|PAGAMENTO DE BOLETO)\\s+('+amountPattern+')\\s+(\\d{2}/\\d{2}/\\d{4})'));if(old)modern=[old[0],old[2],old[3],old[1]];}
- if(modern){a=cents(modern[1]);d=iso(modern[2]);method=modern[3].startsWith('PIX')?'PIX':'Boleto';beneficiary=(t.match(/BENEFICIARIO FINAL\s*\n([^\n]+)/)||t.match(/(?:RECEBEDOR|BENEFICIARIO)\s*\n([^\n]+)/))?.[1];}
+ if(modern){a=cents(modern[1]);d=iso(modern[2]);method=modern[3].startsWith('PIX')?'PIX':'Boleto';beneficiary=(t.match(/BENEFICIARIO FINAL(?:[ \t]*:[ \t]*|[ \t]*\n)([^\n]+)/)||t.match(/(?:RECEBEDOR|BENEFICIARIO)(?:[ \t]*:[ \t]*|[ \t]*\n)([^\n]+)/))?.[1];}
  else if(/SISBB/.test(t)&&/COMPROVANTE DE PAGAMENTO/.test(t)&&/CODIGO DE BARRAS/.test(t)){a=cents(t.match(new RegExp('VALOR TOTAL\\s+('+amountPattern+')'))?.[1]||'');d=iso(t.match(/DATA DO PAGAMENTO\s+(\d{2}\/\d{2}\/\d{4})/)?.[1]);beneficiary=t.match(/CONVENIO\s+([^\n]+)/)?.[1];method='Boleto';}
  else return {state:'review',reason:'Formato não reconhecido como pagamento efetivado'};
  tx=t.match(/\bID:\s*(E[A-Z0-9]{20,})/)?.[1]||t.match(/AUTENTICACAO SISBB:\s*([A-F0-9.]{12,})/)?.[1];
